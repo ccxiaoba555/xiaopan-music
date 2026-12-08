@@ -34,6 +34,14 @@
   #playBtn{ width:46px; height:46px; border-radius:50%; background:var(--accent); color:#111; font-size:18px; flex:none; }
   .time{ color:var(--sub); font-size:12px; margin-left:auto; }
   .empty{ color:var(--sub); text-align:center; padding:30px 0; display:none; }
+  .toolbar{ display:flex; align-items:center; gap:10px; padding:12px 20px 2px; flex-wrap:wrap; }
+  .toolbar label{ font-size:14px; color:var(--sub); display:flex; align-items:center; gap:6px; cursor:pointer; }
+  .toolbar input[type=checkbox]{ width:18px; height:18px; accent-color:var(--accent); }
+  .toolbar .cnt{ font-size:13px; color:var(--sub); }
+  .toolbar button{ background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:999px; padding:8px 14px; font-size:14px; cursor:pointer; }
+  .toolbar button:active{ border-color:var(--accent); color:var(--accent); }
+  .toolbar .mode{ font-size:12px; color:var(--accent); flex-basis:100%; min-height:14px; }
+  li .chk{ width:20px; height:20px; flex:none; accent-color:var(--accent); cursor:pointer; }
 </style>
 </head>
 <body>
@@ -43,6 +51,13 @@
   <div class="meta" id="albumMeta"></div>
 </header>
 <div class="search"><input id="q" type="search" placeholder="搜歌名"></div>
+<div class="toolbar">
+  <label><input type="checkbox" id="selAll"> 全选</label>
+  <span class="cnt" id="selCnt">已选 0 首</span>
+  <button id="playSeq">▶ 顺序播放</button>
+  <button id="playRnd">🔀 随机播放</button>
+  <span class="mode" id="modeInfo"></span>
+</div>
 <ul id="list"></ul>
 <div class="empty" id="empty">没有找到</div>
 
@@ -61,6 +76,7 @@
 
 <script>
 var DATA=null, cur=-1;
+var SEL={}, queue=null, qpos=-1, modeName='';
 var audio=document.getElementById('audio');
 function fmt(s){ s=Math.max(0,Math.round(s||0)); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); }
 function enc(p){ return p; }
@@ -72,11 +88,14 @@ function render(filter){
     n++;
     var li=document.createElement('li');
     if(i===cur) li.className='playing';
-    li.innerHTML='<span class="no">'+(i+1)+'</span><span class="t"></span><span class="dur">'+fmt(tr.duration)+'</span><a class="dl" download>⬇</a>';
+    li.innerHTML='<input type="checkbox" class="chk"><span class="no">'+(i+1)+'</span><span class="t"></span><span class="dur">'+fmt(tr.duration)+'</span><a class="dl" download>⬇</a>';
     li.querySelector('.t').textContent=tr.title;
+    var chk=li.querySelector('.chk'); chk.checked=!!SEL[i];
+    chk.addEventListener('click',function(e){ e.stopPropagation(); });
+    chk.addEventListener('change',function(){ if(chk.checked) SEL[i]=1; else delete SEL[i]; updateSelUI(); });
     var a=li.querySelector('.dl'); a.href=enc(tr.file);
     a.addEventListener('click',function(e){ e.stopPropagation(); });
-    li.addEventListener('click',function(){ play(i); });
+    li.addEventListener('click',function(){ playAllFrom(i); });
     ul.appendChild(li);
   });
   document.getElementById('empty').style.display=n?'none':'block';
@@ -94,16 +113,66 @@ function play(i){
     navigator.mediaSession.metadata=new MediaMetadata({title:tr.title, artist:DATA.artist, album:DATA.album});
   }
 }
+function updateMode(){
+  var el=document.getElementById('modeInfo');
+  if(queue&&qpos>=0){ el.textContent='正在按「'+modeName+'」播放 · 第 '+(qpos+1)+' / '+queue.length+' 首'; }
+  else el.textContent='';
+}
+function playAllFrom(i){
+  queue=DATA.tracks.map(function(_,k){ return k; });
+  qpos=i; modeName='全部歌曲';
+  play(i); updateMode();
+}
+function startQueue(indices,name){
+  if(!indices.length) return;
+  queue=indices.slice(); qpos=0; modeName=name;
+  play(queue[0]); updateMode();
+}
+function step(d){
+  if(!queue) return false;
+  var n=qpos+d;
+  if(n<0||n>=queue.length) return false;
+  qpos=n; play(queue[qpos]); updateMode();
+  return true;
+}
+function selectedIndices(){
+  return Object.keys(SEL).map(Number).sort(function(a,b){ return a-b; });
+}
+function updateSelUI(){
+  if(!DATA) return;
+  var n=Object.keys(SEL).length;
+  document.getElementById('selCnt').textContent='已选 '+n+' 首';
+  var all=document.getElementById('selAll');
+  all.checked=n===DATA.tracks.length&&n>0;
+  all.indeterminate=n>0&&n<DATA.tracks.length;
+}
+document.getElementById('selAll').addEventListener('change',function(e){
+  SEL={};
+  if(e.target.checked){ DATA.tracks.forEach(function(_,i){ SEL[i]=1; }); }
+  render(document.getElementById('q').value.trim());
+  updateSelUI();
+});
+document.getElementById('playSeq').addEventListener('click',function(){
+  var idx=selectedIndices();
+  if(idx.length) startQueue(idx,'选中 · 顺序');
+  else startQueue(DATA.tracks.map(function(_,k){ return k; }),'全部 · 顺序');
+});
+document.getElementById('playRnd').addEventListener('click',function(){
+  var idx=selectedIndices();
+  var picked=idx.length?idx:DATA.tracks.map(function(_,k){ return k; });
+  for(var i=picked.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=picked[i]; picked[i]=picked[j]; picked[j]=t; }
+  startQueue(picked, idx.length?'选中 · 随机':'全部 · 随机');
+});
 function toggle(){
-  if(cur<0){ if(DATA&&DATA.tracks.length) play(0); return; }
+  if(cur<0){ if(DATA&&DATA.tracks.length) playAllFrom(0); return; }
   if(audio.paused) audio.play(); else audio.pause();
 }
 document.getElementById('playBtn').addEventListener('click',toggle);
-document.getElementById('prevBtn').addEventListener('click',function(){ if(cur>0) play(cur-1); });
-document.getElementById('nextBtn').addEventListener('click',function(){ if(cur>=0&&cur<DATA.tracks.length-1) play(cur+1); });
+document.getElementById('prevBtn').addEventListener('click',function(){ step(-1); });
+document.getElementById('nextBtn').addEventListener('click',function(){ step(1); });
 audio.addEventListener('play',function(){ document.getElementById('playBtn').textContent='⏸'; });
 audio.addEventListener('pause',function(){ document.getElementById('playBtn').textContent='▶'; });
-audio.addEventListener('ended',function(){ if(cur<DATA.tracks.length-1) play(cur+1); });
+audio.addEventListener('ended',function(){ if(!step(1)){ document.getElementById('modeInfo').textContent='播放完了'; } });
 audio.addEventListener('timeupdate',function(){
   if(audio.duration){ document.getElementById('fill').style.width=(audio.currentTime/audio.duration*100)+'%'; }
   document.getElementById('time').textContent=fmt(audio.currentTime)+' / '+fmt(audio.duration||(cur>=0?DATA.tracks[cur].duration:0));
@@ -119,6 +188,7 @@ fetch('tracks.json').then(function(r){ return r.json(); }).then(function(d){
   document.getElementById('albumTitle').textContent=d.artist+' · '+d.album;
   document.getElementById('albumMeta').textContent='共 '+d.tracks.length+' 首 · 打开就能听 · 可下载';
   render('');
+  updateSelUI();
 });
 </script>
 </body>
