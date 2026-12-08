@@ -207,7 +207,8 @@ document.getElementById('bar').addEventListener('click',function(e){
   audio.currentTime=audio.duration*(e.clientX-r.left)/r.width;
 });
 document.getElementById('q').addEventListener('input',function(e){ render(e.target.value.trim()); });
-fetch('tracks.json').then(function(r){ return r.json(); }).then(function(d){
+fetch('tracks.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
+  if(!d.artists && d.tracks){ d={artists:[{name:d.artist||'', album:d.album||'', tracks:d.tracks}]}; }
   DATA=d;
   FLAT=[];
   d.artists.forEach(function(ar){
