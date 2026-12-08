@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>小潘音乐 · 阴三儿</title>
+<style>
+  :root{ --bg:#0e0f13; --card:#17181f; --line:#26272f; --text:#f2f2f4; --sub:#9a9ba5; --accent:#ffb020; }
+  *{ box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  body{ background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; padding-bottom:118px; }
+  header{ padding:28px 20px 8px; }
+  .site{ font-size:13px; color:var(--sub); letter-spacing:2px; }
+  h1{ font-size:26px; margin-top:6px; }
+  .meta{ color:var(--sub); font-size:14px; margin-top:6px; }
+  .search{ padding:14px 20px 4px; }
+  .search input{ width:100%; background:var(--card); border:1px solid var(--line); border-radius:10px; color:var(--text); padding:11px 14px; font-size:15px; outline:none; }
+  ul{ list-style:none; padding:8px 12px; }
+  li{ display:flex; align-items:center; gap:12px; padding:12px 10px; border-radius:12px; cursor:pointer; }
+  li:active{ background:var(--card); }
+  li.playing{ background:var(--card); }
+  li.playing .t{ color:var(--accent); }
+  .no{ width:26px; text-align:right; color:var(--sub); font-size:13px; flex:none; }
+  .t{ flex:1; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dur{ color:var(--sub); font-size:13px; flex:none; }
+  .dl{ flex:none; color:var(--sub); text-decoration:none; font-size:18px; padding:4px 6px; }
+  li.playing .dl{ color:var(--text); }
+  .player{ position:fixed; left:0; right:0; bottom:0; background:rgba(20,21,27,.97); border-top:1px solid var(--line); padding:10px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .now{ font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:8px; }
+  .now b{ color:var(--accent); font-weight:600; }
+  .bar{ height:4px; background:#2c2d36; border-radius:2px; cursor:pointer; }
+  .bar i{ display:block; height:100%; width:0; background:var(--accent); border-radius:2px; }
+  .ctl{ display:flex; align-items:center; gap:18px; margin-top:10px; }
+  .ctl button{ background:none; border:none; color:var(--text); font-size:15px; cursor:pointer; padding:6px; }
+  #playBtn{ width:46px; height:46px; border-radius:50%; background:var(--accent); color:#111; font-size:18px; flex:none; }
+  .time{ color:var(--sub); font-size:12px; margin-left:auto; }
+  .empty{ color:var(--sub); text-align:center; padding:30px 0; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="site">小潘音乐 · XIAOPAN.FUN</div>
+  <h1 id="albumTitle">阴三儿</h1>
+  <div class="meta" id="albumMeta"></div>
+</header>
+<div class="search"><input id="q" type="search" placeholder="搜歌名"></div>
+<ul id="list"></ul>
+<div class="empty" id="empty">没有找到</div>
+
+<div class="player">
+  <div class="now" id="now">点一首歌开始听</div>
+  <div class="bar" id="bar"><i id="fill"></i></div>
+  <div class="ctl">
+    <button id="prevBtn" aria-label="上一首">⏮</button>
+    <button id="playBtn" aria-label="播放/暂停">▶</button>
+    <button id="nextBtn" aria-label="下一首">⏭</button>
+    <a class="dl" id="curDl" href="#" download style="font-size:15px;">⬇ 下载本首</a>
+    <span class="time" id="time">0:00 / 0:00</span>
+  </div>
+</div>
+<audio id="audio" preload="metadata"></audio>
+
+<script>
+var DATA=null, cur=-1;
+var audio=document.getElementById('audio');
+function fmt(s){ s=Math.max(0,Math.round(s||0)); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); }
+function enc(p){ return p; }
+function render(filter){
+  var ul=document.getElementById('list'); ul.innerHTML='';
+  var n=0;
+  DATA.tracks.forEach(function(tr,i){
+    if(filter && tr.title.indexOf(filter)===-1) return;
+    n++;
+    var li=document.createElement('li');
+    if(i===cur) li.className='playing';
+    li.innerHTML='<span class="no">'+(i+1)+'</span><span class="t"></span><span class="dur">'+fmt(tr.duration)+'</span><a class="dl" download>⬇</a>';
+    li.querySelector('.t').textContent=tr.title;
+    var a=li.querySelector('.dl'); a.href=enc(tr.file);
+    a.addEventListener('click',function(e){ e.stopPropagation(); });
+    li.addEventListener('click',function(){ play(i); });
+    ul.appendChild(li);
+  });
+  document.getElementById('empty').style.display=n?'none':'block';
+}
+function play(i){
+  cur=i;
+  var tr=DATA.tracks[i];
+  audio.src=enc(tr.file);
+  audio.play();
+  document.getElementById('now').innerHTML='正在播放：<b></b>';
+  document.getElementById('now').querySelector('b').textContent=tr.title+' · '+DATA.artist;
+  document.getElementById('curDl').href=enc(tr.file);
+  render(document.getElementById('q').value.trim());
+  if('mediaSession' in navigator){
+    navigator.mediaSession.metadata=new MediaMetadata({title:tr.title, artist:DATA.artist, album:DATA.album});
+  }
+}
+function toggle(){
+  if(cur<0){ if(DATA&&DATA.tracks.length) play(0); return; }
+  if(audio.paused) audio.play(); else audio.pause();
+}
+document.getElementById('playBtn').addEventListener('click',toggle);
+document.getElementById('prevBtn').addEventListener('click',function(){ if(cur>0) play(cur-1); });
+document.getElementById('nextBtn').addEventListener('click',function(){ if(cur>=0&&cur<DATA.tracks.length-1) play(cur+1); });
+audio.addEventListener('play',function(){ document.getElementById('playBtn').textContent='⏸'; });
+audio.addEventListener('pause',function(){ document.getElementById('playBtn').textContent='▶'; });
+audio.addEventListener('ended',function(){ if(cur<DATA.tracks.length-1) play(cur+1); });
+audio.addEventListener('timeupdate',function(){
+  if(audio.duration){ document.getElementById('fill').style.width=(audio.currentTime/audio.duration*100)+'%'; }
+  document.getElementById('time').textContent=fmt(audio.currentTime)+' / '+fmt(audio.duration||(cur>=0?DATA.tracks[cur].duration:0));
+});
+document.getElementById('bar').addEventListener('click',function(e){
+  if(!audio.duration) return;
+  var r=e.currentTarget.getBoundingClientRect();
+  audio.currentTime=audio.duration*(e.clientX-r.left)/r.width;
+});
+document.getElementById('q').addEventListener('input',function(e){ render(e.target.value.trim()); });
+fetch('tracks.json').then(function(r){ return r.json(); }).then(function(d){
+  DATA=d;
+  document.getElementById('albumTitle').textContent=d.artist+' · '+d.album;
+  document.getElementById('albumMeta').textContent='共 '+d.tracks.length+' 首 · 打开就能听 · 可下载';
+  render('');
+});
+</script>
+</body>
+</html>
