@@ -50,14 +50,16 @@
   .artist .abtns{ display:flex; gap:8px; flex:none; margin-left:auto; }
   .artist .abtns button{ background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:13px; cursor:pointer; }
   .artist .abtns button:active{ border-color:var(--accent); color:var(--accent); }
-  .songs{ display:none; }
-  .songs.open{ display:block; }
+  .artist.album{ margin:8px 12px 0 28px; padding:12px 14px; background:var(--bg); }
+  .artist.album .an{ font-size:16px; }
+  .artist.album .am{ font-size:12px; }
+  .songs{ display:block; }
 </style>
 </head>
 <body>
 <header>
   <div class="site">小潘音乐 · XIAOPAN.FUN</div>
-  <h1 id="albumTitle">阴三儿</h1>
+  <h1 id="albumTitle">小潘音乐</h1>
   <div class="meta" id="albumMeta"></div>
 </header>
 <div class="search"><input id="q" type="search" placeholder="搜歌名"></div>
@@ -87,62 +89,91 @@
 <script>
 var DATA=null, cur=-1;
 var SEL={}, queue=null, qpos=-1, modeName='';
-var FLAT=[], OPEN={};
+var FLAT=[], OPEN={}, OPENA={}, GISM={};
 var audio=document.getElementById('audio');
 function fmt(s){ s=Math.max(0,Math.round(s||0)); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); }
 function enc(p){ return p; }
+function currentFilter(){ return document.getElementById('q').value.trim(); }
+function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+function setChk(chk,gis){
+  var n=0; gis.forEach(function(g){ if(SEL[g]) n++; });
+  chk.checked=gis.length>0&&n===gis.length;
+  chk.indeterminate=n>0&&n<gis.length;
+}
+function headerRow(cls,key,name,meta,gis,open){
+  var head=document.createElement('div');
+  head.className=cls;
+  head.innerHTML='<input type="checkbox" class="achk"><div><div class="an"></div><div class="am"></div></div><span class="abtns"><button class="bseq">▶ 顺序播</button><button class="brnd">🔀 随机播</button></span><span class="arrow">'+(open?'▾':'▸')+'</span>';
+  head.querySelector('.an').textContent=name;
+  head.querySelector('.am').textContent=meta;
+  GISM[key]=gis;
+  var achk=head.querySelector('.achk');
+  achk.dataset.k=key;
+  setChk(achk,gis);
+  achk.addEventListener('click',function(e){ e.stopPropagation(); });
+  achk.addEventListener('change',function(){
+    gis.forEach(function(g){ if(achk.checked) SEL[g]=1; else delete SEL[g]; });
+    render(currentFilter());
+    updateSelUI();
+  });
+  head.querySelector('.bseq').addEventListener('click',function(e){ e.stopPropagation(); startQueue(gis.slice(), name+' · 顺序'); });
+  head.querySelector('.brnd').addEventListener('click',function(e){ e.stopPropagation(); startQueue(shuffle(gis), name+' · 随机'); });
+  return head;
+}
+function trackLi(it){
+  var tr=it.tr, i=it.gi;
+  var li=document.createElement('li');
+  if(i===cur) li.className='playing';
+  li.innerHTML='<input type="checkbox" class="chk"><span class="no">'+(i+1)+'</span><span class="t"></span><span class="dur">'+fmt(tr.duration)+'</span><a class="dl" download>⬇</a>';
+  li.querySelector('.t').textContent=tr.title;
+  var chk=li.querySelector('.chk'); chk.checked=!!SEL[i];
+  chk.addEventListener('click',function(e){ e.stopPropagation(); });
+  chk.addEventListener('change',function(){ if(chk.checked) SEL[i]=1; else delete SEL[i]; updateSelUI(); });
+  var a=li.querySelector('.dl'); a.href=enc(tr.file);
+  a.addEventListener('click',function(e){ e.stopPropagation(); });
+  li.addEventListener('click',function(){ playAllFrom(i); });
+  return li;
+}
 function render(filter){
   var box=document.getElementById('list'); box.innerHTML='';
+  GISM={};
   var n=0;
   DATA.artists.forEach(function(ar,ai){
-    var items=[];
-    ar.tracks.forEach(function(tr){ items.push({tr:tr, gi:FLAT.indexOf(tr)}); });
-    var shown=items.filter(function(it){ return !filter || it.tr.title.indexOf(filter)>-1; });
-    if(filter && !shown.length) return;
+    var views=ar.albums.map(function(al,bi){
+      var items=al.tracks.map(function(tr){ return {tr:tr, gi:FLAT.indexOf(tr)}; });
+      var shown=items.filter(function(it){ return !filter || it.tr.title.indexOf(filter)>-1; });
+      return {al:al, bi:bi, items:items, shown:shown};
+    });
+    var anyShown=views.some(function(v){ return v.shown.length>0; });
+    if(filter && !anyShown) return;
+    var allGis=[];
+    views.forEach(function(v){ v.items.forEach(function(it){ allGis.push(it.gi); }); });
+    var total=allGis.length;
     var open=filter?true:!!OPEN[ai];
-    var gis=items.map(function(it){ return it.gi; });
-    var selN=gis.filter(function(g){ return SEL[g]; }).length;
-    var head=document.createElement('div');
-    head.className='artist';
-    head.innerHTML='<input type="checkbox" class="achk"><div><div class="an"></div><div class="am"></div></div><span class="abtns"><button class="bseq">▶ 顺序播</button><button class="brnd">🔀 随机播</button></span><span class="arrow">'+(open?'▾':'▸')+'</span>';
-    head.querySelector('.an').textContent=ar.name;
-    head.querySelector('.am').textContent=(ar.album?ar.album+' · ':'')+ar.tracks.length+' 首';
-    var achk=head.querySelector('.achk');
-    achk.checked=selN===gis.length&&selN>0;
-    achk.indeterminate=selN>0&&selN<gis.length;
-    achk.addEventListener('click',function(e){ e.stopPropagation(); });
-    achk.addEventListener('change',function(){
-      gis.forEach(function(g){ if(achk.checked) SEL[g]=1; else delete SEL[g]; });
-      render(document.getElementById('q').value.trim());
-      updateSelUI();
-    });
-    head.querySelector('.bseq').addEventListener('click',function(e){ e.stopPropagation(); startQueue(gis, ar.name+' · 顺序'); });
-    head.querySelector('.brnd').addEventListener('click',function(e){
-      e.stopPropagation();
-      var p=gis.slice();
-      for(var i=p.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=p[i]; p[i]=p[j]; p[j]=t; }
-      startQueue(p, ar.name+' · 随机');
-    });
-    head.addEventListener('click',function(){ OPEN[ai]=!OPEN[ai]; render(document.getElementById('q').value.trim()); });
+    var meta=ar.albums.length>1 ? (ar.albums.length+' 张专辑 · '+total+' 首') : ((ar.albums[0].name?ar.albums[0].name+' · ':'')+total+' 首');
+    var head=headerRow('artist','a'+ai,ar.name,meta,allGis,open);
+    head.addEventListener('click',function(){ OPEN[ai]=!OPEN[ai]; render(currentFilter()); });
     box.appendChild(head);
-    var ul=document.createElement('ul');
-    ul.className='songs'+(open?' open':'');
-    shown.forEach(function(it){
-      n++;
-      var tr=it.tr, i=it.gi;
-      var li=document.createElement('li');
-      if(i===cur) li.className='playing';
-      li.innerHTML='<input type="checkbox" class="chk"><span class="no">'+(i+1)+'</span><span class="t"></span><span class="dur">'+fmt(tr.duration)+'</span><a class="dl" download>⬇</a>';
-      li.querySelector('.t').textContent=tr.title;
-      var chk=li.querySelector('.chk'); chk.checked=!!SEL[i];
-      chk.addEventListener('click',function(e){ e.stopPropagation(); });
-      chk.addEventListener('change',function(){ if(chk.checked) SEL[i]=1; else delete SEL[i]; updateSelUI(); });
-      var a=li.querySelector('.dl'); a.href=enc(tr.file);
-      a.addEventListener('click',function(e){ e.stopPropagation(); });
-      li.addEventListener('click',function(){ playAllFrom(i); });
-      ul.appendChild(li);
-    });
-    box.appendChild(ul);
+    if(!open) return;
+    if(ar.albums.length===1){
+      var ul=document.createElement('ul'); ul.className='songs';
+      views[0].shown.forEach(function(it){ n++; ul.appendChild(trackLi(it)); });
+      box.appendChild(ul);
+    } else {
+      views.forEach(function(v){
+        if(filter && !v.shown.length) return;
+        var key='b'+ai+'_'+v.bi;
+        var aopen=filter?true:!!OPENA[key];
+        var gis=v.items.map(function(it){ return it.gi; });
+        var ah=headerRow('artist album',key,v.al.name,(v.al.year?v.al.year+' · ':'')+v.items.length+' 首',gis,aopen);
+        ah.addEventListener('click',function(){ OPENA[key]=!OPENA[key]; render(currentFilter()); });
+        box.appendChild(ah);
+        if(!aopen) return;
+        var ul2=document.createElement('ul'); ul2.className='songs';
+        v.shown.forEach(function(it){ n++; ul2.appendChild(trackLi(it)); });
+        box.appendChild(ul2);
+      });
+    }
   });
   document.getElementById('empty').style.display=n?'none':'block';
 }
@@ -154,7 +185,7 @@ function play(i){
   document.getElementById('now').innerHTML='正在播放：<b></b>';
   document.getElementById('now').querySelector('b').textContent=tr.title+' · '+tr._artist;
   document.getElementById('curDl').href=enc(tr.file);
-  render(document.getElementById('q').value.trim());
+  render(currentFilter());
   if('mediaSession' in navigator){
     navigator.mediaSession.metadata=new MediaMetadata({title:tr.title, artist:tr._artist, album:tr._album||''});
   }
@@ -191,11 +222,15 @@ function updateSelUI(){
   var all=document.getElementById('selAll');
   all.checked=n===FLAT.length&&n>0;
   all.indeterminate=n>0&&n<FLAT.length;
+  document.querySelectorAll('.achk').forEach(function(chk){
+    var gis=GISM[chk.dataset.k];
+    if(gis) setChk(chk,gis);
+  });
 }
 document.getElementById('selAll').addEventListener('change',function(e){
   SEL={};
   if(e.target.checked){ FLAT.forEach(function(_,i){ SEL[i]=1; }); }
-  render(document.getElementById('q').value.trim());
+  render(currentFilter());
   updateSelUI();
 });
 document.getElementById('playSeq').addEventListener('click',function(){
@@ -206,8 +241,7 @@ document.getElementById('playSeq').addEventListener('click',function(){
 document.getElementById('playRnd').addEventListener('click',function(){
   var idx=selectedIndices();
   var picked=idx.length?idx:FLAT.map(function(_,k){ return k; });
-  for(var i=picked.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=picked[i]; picked[i]=picked[j]; picked[j]=t; }
-  startQueue(picked, idx.length?'选中 · 随机':'全部 · 随机');
+  startQueue(shuffle(picked), idx.length?'选中 · 随机':'全部 · 随机');
 });
 function toggle(){
   if(cur<0){ if(DATA&&FLAT.length) playAllFrom(0); return; }
@@ -231,10 +265,15 @@ document.getElementById('bar').addEventListener('click',function(e){
 document.getElementById('q').addEventListener('input',function(e){ render(e.target.value.trim()); });
 fetch('tracks.json?ts='+Date.now(),{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(d){
   if(!d.artists && d.tracks){ d={artists:[{name:d.artist||'', album:d.album||'', tracks:d.tracks}]}; }
+  d.artists.forEach(function(ar){
+    if(!ar.albums){ ar.albums=[{name:ar.album||'', tracks:ar.tracks||[]}]; }
+  });
   DATA=d;
   FLAT=[];
   d.artists.forEach(function(ar){
-    ar.tracks.forEach(function(tr){ tr._artist=ar.name; tr._album=ar.album||''; FLAT.push(tr); });
+    ar.albums.forEach(function(al){
+      al.tracks.forEach(function(tr){ tr._artist=ar.name; tr._album=al.name||''; FLAT.push(tr); });
+    });
   });
   document.getElementById('albumTitle').textContent='小潘音乐';
   document.getElementById('albumMeta').textContent='共 '+d.artists.length+' 位歌手 · '+FLAT.length+' 首 · 点歌手展开 · 打开就能听';
