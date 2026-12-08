@@ -45,7 +45,11 @@
   .artist{ display:flex; align-items:center; gap:10px; margin:14px 12px 0; padding:16px 14px; background:var(--card); border:1px solid var(--line); border-radius:14px; cursor:pointer; }
   .artist .an{ font-size:19px; font-weight:600; }
   .artist .am{ color:var(--sub); font-size:13px; margin-top:2px; }
-  .artist .arrow{ margin-left:auto; color:var(--sub); font-size:15px; flex:none; }
+  .artist .arrow{ color:var(--sub); font-size:15px; flex:none; }
+  .artist .achk{ width:20px; height:20px; flex:none; accent-color:var(--accent); cursor:pointer; }
+  .artist .abtns{ display:flex; gap:8px; flex:none; margin-left:auto; }
+  .artist .abtns button{ background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:13px; cursor:pointer; }
+  .artist .abtns button:active{ border-color:var(--accent); color:var(--accent); }
   .songs{ display:none; }
   .songs.open{ display:block; }
 </style>
@@ -58,7 +62,7 @@
 </header>
 <div class="search"><input id="q" type="search" placeholder="搜歌名"></div>
 <div class="toolbar">
-  <label><input type="checkbox" id="selAll"> 全选</label>
+  <label><input type="checkbox" id="selAll"> 全站全选</label>
   <span class="cnt" id="selCnt">已选 0 首</span>
   <button id="playSeq">▶ 顺序播放</button>
   <button id="playRnd">🔀 随机播放</button>
@@ -96,11 +100,29 @@ function render(filter){
     var shown=items.filter(function(it){ return !filter || it.tr.title.indexOf(filter)>-1; });
     if(filter && !shown.length) return;
     var open=filter?true:!!OPEN[ai];
+    var gis=items.map(function(it){ return it.gi; });
+    var selN=gis.filter(function(g){ return SEL[g]; }).length;
     var head=document.createElement('div');
     head.className='artist';
-    head.innerHTML='<div><div class="an"></div><div class="am"></div></div><span class="arrow">'+(open?'▾':'▸')+'</span>';
+    head.innerHTML='<input type="checkbox" class="achk"><div><div class="an"></div><div class="am"></div></div><span class="abtns"><button class="bseq">▶ 顺序播</button><button class="brnd">🔀 随机播</button></span><span class="arrow">'+(open?'▾':'▸')+'</span>';
     head.querySelector('.an').textContent=ar.name;
     head.querySelector('.am').textContent=(ar.album?ar.album+' · ':'')+ar.tracks.length+' 首';
+    var achk=head.querySelector('.achk');
+    achk.checked=selN===gis.length&&selN>0;
+    achk.indeterminate=selN>0&&selN<gis.length;
+    achk.addEventListener('click',function(e){ e.stopPropagation(); });
+    achk.addEventListener('change',function(){
+      gis.forEach(function(g){ if(achk.checked) SEL[g]=1; else delete SEL[g]; });
+      render(document.getElementById('q').value.trim());
+      updateSelUI();
+    });
+    head.querySelector('.bseq').addEventListener('click',function(e){ e.stopPropagation(); startQueue(gis, ar.name+' · 顺序'); });
+    head.querySelector('.brnd').addEventListener('click',function(e){
+      e.stopPropagation();
+      var p=gis.slice();
+      for(var i=p.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=p[i]; p[i]=p[j]; p[j]=t; }
+      startQueue(p, ar.name+' · 随机');
+    });
     head.addEventListener('click',function(){ OPEN[ai]=!OPEN[ai]; render(document.getElementById('q').value.trim()); });
     box.appendChild(head);
     var ul=document.createElement('ul');
